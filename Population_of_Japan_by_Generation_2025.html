@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>世代別 日本の人口（2025年10月1日） / Population of Japan by generation — Web app</title>
+<style>
+  :root {
+    --font: "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN",
+            "Yu Gothic", "YuGothic", "Meiryo", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px; font-family: var(--font); color: #222; background: #fff;
+  }
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center;
+    margin: 0 0 10px; font-size: 14px;
+  }
+  .controls .group { display: flex; gap: 4px; align-items: center; }
+  .controls button, .controls label.toggle {
+    font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid #c8c8c8;
+    background: #f6f6f6; border-radius: 6px; cursor: pointer; color: #222;
+  }
+  .controls button[aria-pressed="true"] { background: #222; color: #fff; border-color: #222; }
+  .controls label.toggle { display: inline-flex; gap: 6px; align-items: center; background: #fff; }
+  .controls .spacer { flex: 1; }
+  .controls select { font: inherit; font-size: 13px; padding: 2px 4px; border: 1px solid #c8c8c8; border-radius: 5px; }
+  .controls label.hl { border-color: #ffc000; background: #fffaf0; }
+  #info { min-height: 1.5em; font-size: 13.5px; margin: 0 0 6px; color: #333; }
+  #info .k { font-weight: 600; }
+  #info .m { color: #0000ff; } #info .f { color: #d00000; }
+  #info .hint { color: #777; font-size: 12.5px; }
+  .gen-hit { cursor: pointer; }
+  .gen-hit:hover text { text-decoration: underline; }
+  #chart-wrap { width: 100%; overflow-x: auto; }
+  #chart { display: block; max-width: 100%; height: auto; }
+  #tip {
+    position: fixed; pointer-events: none; z-index: 10; display: none;
+    background: rgba(255,255,255,0.97); border: 1px solid #bbb; border-radius: 6px;
+    padding: 7px 10px; font-size: 12.5px; line-height: 1.5; box-shadow: 0 2px 8px rgba(0,0,0,.15);
+    min-width: 170px;
+  }
+  #tip .h { font-weight: 600; margin-bottom: 2px; }
+  #tip .sw { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; }
+  #tip .gen { color: #dd1f30; }
+  #tip .num { float: right; margin-left: 14px; font-variant-numeric: tabular-nums; }
+  details { margin-top: 14px; font-size: 13px; }
+  details table { border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  details th, details td { border: 1px solid #ddd; padding: 2px 10px; text-align: right; }
+  details th { background: #f3f3f3; }
+  .src { font-size: 12px; color: #666; margin-top: 10px; }
+  .src a { color: #555; }
+</style>
+</head>
+<body>
+
+<div class="controls">
+  <div class="group" role="group" aria-label="Language">
+    <button id="btn-ja" aria-pressed="true">日本語</button>
+    <button id="btn-en" aria-pressed="false">English</button>
+  </div>
+  <label class="toggle"><input type="checkbox" id="chk-gen" checked> <span id="lbl-gen">世代を表示</span></label>
+  <label class="toggle"><input type="checkbox" id="chk-src"> <span id="lbl-src">出典の脚注</span></label>
+  <label class="toggle"><input type="checkbox" id="chk-hino"> <span id="lbl-hino">丙午の脚注</span></label>
+  <label class="toggle hl"><span id="lbl-hl">色分けする世代</span>
+    <select id="sel-hl"></select></label>
+  <span class="spacer"></span>
+  <div class="group">
+    <button id="dl-svg">SVG</button>
+    <button id="dl-png">PNG</button>
+  </div>
+</div>
+
+<p id="info"></p>
+<div id="chart-wrap"><svg id="chart" xmlns="http://www.w3.org/2000/svg"></svg></div>
+<div id="tip"></div>
+
+<details>
+  <summary id="tbl-summary">データ表</summary>
+  <div id="tbl"></div>
+</details>
+
+<p class="src" id="src"></p>
+
+<script>
+// ===========================================================================
+// データ
+//   出典: 総務省統計局「人口推計」表番号1
+//         「年齢（各歳）、男女別人口－総人口、日本人人口、外国人人口(2025年10月1日現在)」
+//         の「総人口」男・女。単位: 千人。index = 年齢 (最後は 100歳以上)
+//   https://www.e-stat.go.jp/stat-search/files?stat_infid=000040526742
+// ===========================================================================
+const REF = { y: 2025, m: 10, d: 1 };
+const MALE = [341,353,375,396,411,434,448,469,479,501,515,513,526,528,543,550,556,566,575,587,596,621,635,658,671,675,664,671,663,658,666,660,647,653,647,656,668,687,702,712,734,757,765,764,770,804,824,852,875,915,951,1004,1017,998,966,936,918,894,891,690,850,792,769,739,720,720,727,699,673,699,712,701,729,756,783,821,878,844,780,463,473,553,510,495,453,381,304,291,268,235,189,149,121,91,67,47,34,23,15,10,12];
+const FEMALE = [327,339,359,377,394,415,426,448,458,476,491,488,502,503,515,521,525,535,546,562,573,601,609,630,640,643,634,639,632,625,633,627,614,619,616,627,640,657,674,683,711,734,745,745,750,783,802,832,853,893,932,982,1002,982,955,926,913,891,889,695,855,799,779,752,739,744,755,735,712,745,766,764,809,851,895,959,1041,1020,957,592,630,759,716,716,676,593,494,502,487,454,400,342,305,244,200,156,123,94,69,49,85];
+const MAX_AGE = 100;
+const XMAX = 110;            // 横軸の最大値 (万人)
+const HINOEUMA_YEAR = 1966;
+
+// 世代区分: Wikipedia「世代」（日本の世代）。Z世代・α世代は
+// Japanese Generation timeline 2023-08-16 による。生年月日は両端を含む。
+// 最後の列 (key) は色分けの指定と保存ファイル名に使うローマ字表記。
+const GENERATIONS = [
+  ["Taisho",          "大正世代",           "1912-07-30", "1926-12-25", "taishosedai"],
+  ["Showa Hitoketa",  "昭和一桁",           "1926-12-25", "1934-12-31", "showahitoketa"],
+  ["Yakeato",         "焼け跡世代",         "1935-01-01", "1946-12-31", "yakeatosedai"],
+  ["Dankai",          "団塊の世代",         "1947-01-01", "1949-12-31", "dankainosedai"],
+  ["Shirake",         "しらけ世代",         "1950-01-01", "1964-12-31", "shirakesedai"],
+  ["Bubble",          "バブル世代",         "1965-01-01", "1976-12-31", "baburusedai"],
+  ["Ice Age",         "氷河期世代",         "1974-01-01", "1981-12-31", "hyogakisedai"],
+  ["Kireru 17",       "キレる17歳世代",     "1982-04-02", "1987-04-01", "kireru17saisedai"],
+  ["Satori",          "さとり世代",         "1987-04-02", "2004-04-01", "satorisedai"],
+  ["Corona",          "コロナ世代",         "2001-01-01", "2014-12-31", "coronasedai"],
+  ["Zenkyoto",        "全共闘世代",         "1941-01-01", "1949-12-31", "zenkyotosedai"],
+  ["Danso",           "断層の世代",         "1951-01-01", "1960-12-31", "dansonosedai"],
+  ["Shin-Jinrui",     "新人類",             "1961-01-01", "1970-12-31", "shinjinrui"],
+  ["Dankai Jr.",      "団塊ジュニア",       "1971-01-01", "1974-12-31", "dankaijunior"],
+  ["Post Dankai Jr.", "ポスト団塊ジュニア", "1975-01-01", "1981-12-31", "postdankaijunior"],
+  ["Gen Z",           "Z世代",              "1995-01-01", "2010-12-31", "zsedai"],
+  ["Gen Alpha",       "α世代",              "2010-01-01", "2020-12-31", "alphasedai"],
+];
+
+// 元号 (生年がどの元号か)。終了日は含む。null = 現在
+const ERAS = [
+  ["Taisho", "大正", "1912-07-30", "1926-12-24", "#efe0b8"],
+  ["Showa",  "昭和", "1926-12-25", "1989-01-07", "#f0d1d1"],
+  ["Heisei", "平成", "1989-01-08", "2019-04-30", "#ccedde"],
+  ["Reiwa",  "令和", "2019-05-01", null,         "#d6d6f2"],
+];
+
+const C = {
+  men: "#add1e9", women: "#eed4d4", label: "#dd1f30", grid: "#eeeeee",
+  menHL: "#0000ff", womenHL: "#ff0000", bracketHL: "#ffc000",
+  bracket: "#c0c0c0", guide: "#bbbbbb", axis: "#000", text: "#222", note: "#666",
+  hover: "rgba(0,0,0,0.06)",
+};
+
+const TEXT = {
+  ja: {
+    title: `世代別 日本の人口（${REF.y}年${REF.m}月${REF.d}日）`,
+    unit: "万人", men: "男性", women: "女性",
+    age: a => a === MAX_AGE ? `${a}歳以上` : `${a}歳`,
+    year: y => `${y}年`,
+    genTitle: "世代", eraTitle: "元号", ageTitle: "年齢", bornTitle: "生年",
+    note: "世代区分: Wikipedia「世代」（Z世代・α世代は Japanese Generation timeline 2023-08-16）。期間には諸説あり。",
+    hino: a => `${a}歳（${HINOEUMA_YEAR}年生まれ）は丙午（ひのえうま）の年で出生数が少ない。`,
+    dataSource: "出典: 総務省統計局「人口推計」（2025年10月1日現在）。",
+    ui: { gen: "世代を表示", src: "出典の脚注", hino: "丙午の脚注", table: "データ表（単位: 千人）", hl: "色分けする世代", none: "（なし）" },
+    hint: "世代を選ぶか、右の世代パネルの縦棒・名前をクリックすると、その世代の棒を色分けします。",
+    info: (name, born, ages, m, f) =>
+      `<span class="k">${name}</span>（${born}）: ${ages} — <span class="m">男性 ${m} 万人</span>、<span class="f">女性 ${f} 万人</span>、計 ${(+m + +f).toFixed(1)} 万人`,
+    bornRange: (s, e) => `${s}〜${e}年生まれ`,
+    agesRange: (a, b) => a === b ? `${a}歳` : `${a}〜${b === MAX_AGE ? "100歳以上" : b + "歳"}`,
+    tipAge: a => a === MAX_AGE ? "100歳以上" : `${a}歳`,
+    tipBorn: y => `（${y - 1}〜${y}年生まれ）`,
+    tipBornMax: y => `（${y}年以前生まれ）`,
+    total: "計",
+    src: '出典: 総務省統計局「人口推計」年齢（各歳）、男女別人口（2025年10月1日現在）<a href="https://www.e-stat.go.jp/stat-search/files?stat_infid=000040526742" target="_blank" rel="noopener">e-Stat</a>',
+    cols: ["年齢", "男", "女", "計"],
+  },
+  en: {
+    title: `Population of Japan by generation (${REF.y}-${String(REF.m).padStart(2, "0")})`,
+    unit: "10,000 persons", men: "Men", women: "Women",
+    age: a => a === MAX_AGE ? `${a}+` : `${a}`,
+    year: y => `${y}`,
+    genTitle: "Generation", eraTitle: "Era", ageTitle: "Age", bornTitle: "Born",
+    note: 'Generations: Japanese Wikipedia "世代" (Gen Z, Gen Alpha: Japanese Generation timeline 2023-08-16). Periods vary by source.',
+    hino: a => `Age ${a} (born ${HINOEUMA_YEAR}): fewer births in the Hinoeuma (Fire Horse) year.`,
+    dataSource: "Source: Statistics Bureau of Japan, Population Estimates (as of October 1, 2025).",
+    ui: { gen: "Generations", src: "Source note", hino: "Hinoeuma note", table: "Data table (thousands)", hl: "Highlight", none: "(none)" },
+    hint: "Pick a generation, or click a bar or name in the generation panel, to highlight its ages.",
+    info: (name, born, ages, m, f) =>
+      `<span class="k">${name}</span> (${born}): ${ages} — <span class="m">men ${m}</span>, <span class="f">women ${f}</span>, total ${(+m + +f).toFixed(1)} (×10,000)`,
+    bornRange: (s, e) => `born ${s}–${e}`,
+    agesRange: (a, b) => a === b ? `age ${a}` : `ages ${a}–${b === MAX_AGE ? "100+" : b}`,
+    tipAge: a => a === MAX_AGE ? "Age 100+" : `Age ${a}`,
+    tipBorn: y => ` (born ${y - 1}–${y})`,
+    tipBornMax: y => ` (born ${y} or earlier)`,
+    total: "Total",
+    src: 'Source: Statistics Bureau of Japan, Population Estimates, by age and sex (as of October 1, 2025), <a href="https://www.e-stat.go.jp/stat-search/files?stat_infid=000040526742" target="_blank" rel="noopener">e-Stat</a>',
+    cols: ["Age", "Men", "Women", "Total"],
+  },
+};
+
+const state = { lang: "ja", gen: true, src: false, hino: false, hl: null };   // 脚注 (src, hino) は既定でオフ   // hl: 色分けする世代の key
+
+// ===========================================================================
+// 世代 -> 縦軸の位置
+// ===========================================================================
+const REF_MS = Date.UTC(REF.y, REF.m - 1, REF.d);
+const DAY = 86400000;
+const parse = s => { const [y, m, d] = s.split("-").map(Number); return Date.UTC(y, m - 1, d); };
+const ageAt = ms => (REF_MS - ms) / DAY / 365.2425;
+// a 歳の棒は y=a を中心に描くので、満年齢 t は y=t-0.5
+function genRange(s, e) {
+  return { lo: ageAt(parse(e) + DAY) - 0.5, hi: ageAt(parse(s)) - 0.5 };
+}
+
+function assignLanes(items) {
+  const lanesEnd = [], out = [];
+  for (const it of [...items].sort((a, b) => b.hi - a.hi)) {
+    let lane = lanesEnd.findIndex(lo => it.hi <= lo);
+    if (lane < 0) { lane = lanesEnd.length; lanesEnd.push(it.lo); } else lanesEnd[lane] = it.lo;
+    out.push({ ...it, lane });
+  }
+  return { placed: out, nLanes: lanesEnd.length };
+}
+
+function spreadLabels(ys, gap, lo, hi) {
+  let pos = [...ys];
+  for (let iter = 0; iter < 50; iter++) {
+    for (let i = 1; i < pos.length; i++) pos[i] = Math.min(pos[i], pos[i - 1] - gap);
+    pos[pos.length - 1] = Math.max(pos[pos.length - 1], lo);
+    for (let i = pos.length - 2; i >= 0; i--) pos[i] = Math.max(pos[i], pos[i + 1] + gap);
+    pos[0] = Math.min(pos[0], hi);
+    const nw = pos.map((p, i) => p + 0.3 * (ys[i] - p));
+    if (nw.every((v, i) => i === 0 || nw[i - 1] - v >= gap)) pos = nw;
+  }
+  return pos;
+}
+
+// ===========================================================================
+// 描画
+// ===========================================================================
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs = {}, parent, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+function draw() {
+  const t = TEXT[state.lang];
+  const svg = document.getElementById("chart");
+  svg.innerHTML = "";
+  const FONT = getComputedStyle(document.documentElement).getPropertyValue("--font").trim();
+
+  // レイアウト (px)
+  const pyrW = 760;
+  const genW = state.gen ? (state.lang === "ja" ? 240 : 215) : 0;
+  // 注釈の行数で図の高さを決める (グラフ・凡例・注釈の間隔を詰める)
+  const nNotes = (state.src ? 1 : 0) + (state.hino ? 1 : 0);
+  const top = 88, plotH = 540, bottom = top + plotH;   // top: タイトル + 見出し 2 段
+  const W = pyrW + genW, H = top + plotH + 66 + (nNotes ? 8 + 15 * nNotes : 0);
+  const stripW = 20;                               // 元号の帯の幅
+  const gap = (state.lang === "ja" ? 112 : 84) + stripW + 6;
+  const panelW = (pyrW - 24 - gap) / 2;
+  const mL = 12, fL = mL + panelW + gap;           // 左右パネルの左端
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("width", W);
+  svg.setAttribute("height", H);
+  svg.setAttribute("font-family", FONT);
+  el("rect", { x: 0, y: 0, width: W, height: H, fill: "#fff" }, svg);
+
+  const yOf = v => bottom - (v + 0.5) / (MAX_AGE + 1) * plotH;   // y データ -> px
+  const rowH = plotH / (MAX_AGE + 1);
+  const xM = v => mL + panelW - v / XMAX * panelW;               // 男性 (反転)
+  const xF = v => fL + v / XMAX * panelW;
+
+  // タイトル
+  el("text", { x: pyrW / 2, y: 40, "text-anchor": "middle", "font-size": 20, fill: C.text }, svg, t.title);
+
+  // グリッド・目盛
+  const g = el("g", {}, svg);
+  for (let v = 0; v <= XMAX; v += 10) {
+    for (const [x, side] of [[xM(v), "m"], [xF(v), "f"]]) {
+      el("line", { x1: x, x2: x, y1: top, y2: bottom, stroke: C.grid, "stroke-width": 1 }, g);
+      el("line", { x1: x, x2: x, y1: bottom, y2: bottom + 4, stroke: C.axis, "stroke-width": 0.8 }, g);
+      el("text", { x, y: bottom + 16, "font-size": 11, "text-anchor": "middle", fill: C.text }, g, String(v));
+    }
+  }
+
+  // 棒 (選んだ世代の年齢の段は色分け)
+  const hlAges = highlightedAges(state.hl);
+  const bars = el("g", {}, svg);
+  const bh = rowH * 0.8;
+  for (let a = 0; a <= MAX_AGE; a++) {
+    const m = MALE[a] / 10, f = FEMALE[a] / 10, yc = yOf(a);
+    const hl = hlAges.has(a);
+    el("rect", { x: xM(m), y: yc - bh / 2, width: xM(0) - xM(m), height: bh, fill: hl ? C.menHL : C.men }, bars);
+    el("rect", { x: xF(0), y: yc - bh / 2, width: xF(f) - xF(0), height: bh, fill: hl ? C.womenHL : C.women }, bars);
+  }
+
+  // 枠
+  for (const L of [mL, fL]) {
+    el("rect", { x: L, y: top, width: panelW, height: plotH, fill: "none", stroke: C.axis, "stroke-width": 1 }, svg);
+  }
+
+  // 年齢・出生年ラベル (元号の帯は西暦ラベルのすぐ左)
+  const yearLabels = [];
+  for (let a = 0; a <= MAX_AGE; a += 5) {
+    const yc = yOf(a);
+    el("line", { x1: mL + panelW, x2: mL + panelW + 4, y1: yc, y2: yc, stroke: C.axis, "stroke-width": 0.8 }, svg);
+    el("text", { x: mL + panelW + 6, y: yc, "font-size": 11, "dominant-baseline": "central", fill: C.text }, svg, t.age(a));
+    el("line", { x1: fL - 4, x2: fL, y1: yc, y2: yc, stroke: C.axis, "stroke-width": 0.8 }, svg);
+    yearLabels.push(el("text", { x: fL - 6, y: yc, "font-size": 11, "text-anchor": "end", "dominant-baseline": "central", fill: C.text }, svg, t.year(REF.y - a)));
+  }
+
+  // 元号の帯 (西暦ラベルの幅を測って、その左に置く)
+  const yearW = Math.max(...yearLabels.map(e => e.getComputedTextLength()));
+  const stripX = fL - 6 - yearW - 4 - stripW;
+  drawEras(svg, t, { x: stripX, w: stripW, yOf, top, rowH });
+
+  // 見出し: 年齢 (年齢ラベルの左端に揃える) と 生年 (西暦ラベルの中央)
+  // 「年齢」「生年」は上の段、「元号」「世代」は下の段
+  el("text", { x: mL + panelW + 6, y: top - 18, "font-size": 12, fill: "#444" }, svg, t.ageTitle);
+  el("text", { x: fL - 6 - yearW / 2 - 1, y: top - 18, "font-size": 12, "text-anchor": "middle", fill: "#444" }, svg, t.bornTitle);
+
+  // 単位
+  el("text", { x: fL + panelW, y: bottom + 40, "font-size": 13, "text-anchor": "end", fill: C.text }, svg, t.unit);
+
+  // 凡例 (男性・女性)
+  const lg = el("g", {}, svg);
+  const lgY = bottom + 30, lgItemW = state.lang === "ja" ? 90 : 105;
+  const lgX = pyrW / 2 - lgItemW;
+  el("rect", { x: lgX - 8, y: lgY - 4, width: lgItemW * 2 + 6, height: 28, rx: 4, fill: "#eeeeee", stroke: "#cccccc" }, lg);
+  [[C.men, t.men], [C.women, t.women]].forEach(([c, s], i) => {
+    const x = lgX + i * lgItemW;
+    el("rect", { x, y: lgY + 4, width: 26, height: 12, fill: c }, lg);
+    el("text", { x: x + 34, y: lgY + 10, "font-size": 14, "dominant-baseline": "central", fill: C.text }, lg, s);
+  });
+
+  // 注釈 (左下): 世代区分の出典、その下に丙午
+  const notes = [];
+  if (state.src) notes.push(t.dataSource + (state.gen ? " " + t.note : ""));
+  if (state.hino) notes.push(t.hino(REF.y - HINOEUMA_YEAR));
+  notes.reverse().forEach((s, i) => {
+    el("text", { x: 10, y: H - 8 - i * 15, "font-size": 10, fill: C.note }, svg, s);
+  });
+
+  // 世代パネル
+  if (state.gen) drawGenerations(svg, t, { x0: pyrW + 6, width: genW - 10, yOf, top, plotH });
+
+  // ホバー用の行 (男女両パネルをまたぐ透明な帯)
+  const hov = el("g", {}, svg);
+  const hl = el("rect", { x: mL, y: 0, width: fL + panelW - mL, height: rowH, fill: C.hover, visibility: "hidden", "pointer-events": "none" }, svg);
+  for (let a = 0; a <= MAX_AGE; a++) {
+    const r = el("rect", { x: mL, y: yOf(a) - rowH / 2, width: fL + panelW - mL, height: rowH, fill: "transparent" }, hov);
+    r.addEventListener("mousemove", ev => { hl.setAttribute("y", yOf(a) - rowH / 2); hl.setAttribute("visibility", "visible"); showTip(ev, a); });
+    r.addEventListener("mouseleave", () => { hl.setAttribute("visibility", "hidden"); hideTip(); });
+  }
+}
+
+function drawEras(svg, t, { x, w, yOf, top, rowH }) {
+  const g = el("g", {}, svg);
+  el("text", { x: x + w / 2, y: top - 6, "font-size": 10, "text-anchor": "middle", fill: "#444" }, g, t.eraTitle);
+  for (const [en, ja, s, e, color] of ERAS) {
+    let { lo, hi } = genRange(s, e || isoOf(REF_MS - DAY));
+    lo = Math.max(lo, -0.5); hi = Math.min(hi, MAX_AGE + 0.5);
+    if (hi <= lo) continue;
+    const y1 = yOf(hi), y2 = yOf(lo), h = y2 - y1, yc = (y1 + y2) / 2;
+    el("rect", { x, y: y1, width: w, height: h, fill: color, stroke: "#fff", "stroke-width": 1 }, g);
+    const name = state.lang === "ja" ? ja : en;
+    if (state.lang === "ja" && h >= 26) {             // 縦書き
+      el("text", { x: x + w / 2, y: yc, "font-size": 11, "text-anchor": "middle", "dominant-baseline": "central",
+                   "writing-mode": "vertical-rl", style: "writing-mode: vertical-rl", fill: "#444" }, g, name);
+    } else if (state.lang === "en" && h >= name.length * 6.5) {
+      el("text", { x: x + w / 2, y: yc, "font-size": 10.5, "text-anchor": "middle", "dominant-baseline": "central",
+                   transform: `rotate(-90 ${x + w / 2} ${yc})`, fill: "#444" }, g, name);
+    } else {                                           // 狭いときは小さく横書き
+      el("text", { x: x + w / 2, y: yc, "font-size": 8, "text-anchor": "middle", "dominant-baseline": "central",
+                   fill: "#444" }, g, state.lang === "ja" ? name : name[0] + ".");
+    }
+  }
+}
+
+const isoOf = ms => new Date(ms).toISOString().slice(0, 10);
+
+// 日付 (UTC ms) -> 和暦 { era, year }
+function wareki(ms) {
+  for (let i = ERAS.length - 1; i >= 0; i--) {
+    const [en, ja, s] = ERAS[i];
+    if (ms >= parse(s)) {
+      return { ja, en, year: new Date(ms).getUTCFullYear() - new Date(parse(s)).getUTCFullYear() + 1 };
+    }
+  }
+  return null;
+}
+function warekiRange(a) {
+  // 満 a 歳 = (基準日 - (a+1) 年 + 1 日) 〜 (基準日 - a 年) 生まれ
+  const from = Date.UTC(REF.y - a - 1, REF.m - 1, REF.d) + DAY;
+  const to = Date.UTC(REF.y - a, REF.m - 1, REF.d);
+  const f = a === MAX_AGE ? null : wareki(from), g = wareki(to);
+  if (!g) return "";
+  const yj = w => w.year === 1 ? "元" : w.year;
+  if (state.lang === "ja") {
+    if (!f) return `${g.ja}${yj(g)}年以前`;
+    return f.ja === g.ja ? `${f.ja}${yj(f)}〜${yj(g)}年` : `${f.ja}${yj(f)}年〜${g.ja}${yj(g)}年`;
+  }
+  if (!f) return `${g.en} ${g.year} or earlier`;
+  return f.en === g.en ? `${f.en} ${f.year}–${g.year}` : `${f.en} ${f.year} – ${g.en} ${g.year}`;
+}
+
+// 色分けする年齢の段: 満 a 歳の段の半分以上が世代の期間に入る段 (Python 版と同じ規則)
+function highlightedAges(key) {
+  const set = new Set();
+  const g = GENERATIONS.find(x => x[4] === key);
+  if (!g) return set;
+  const r = genRange(g[2], g[3]);
+  const lo = r.lo + 0.5, hi = r.hi + 0.5;          // 満年齢 (小数)
+  for (let a = 0; a <= MAX_AGE; a++) {
+    const topA = a < MAX_AGE ? a + 1 : 200;          // 100歳以上の段は上限なし
+    if (Math.min(hi, topA) - Math.max(lo, a) >= 0.5) set.add(a);
+  }
+  return set;
+}
+
+function setHighlight(key) {
+  state.hl = key || null;
+  document.getElementById("sel-hl").value = state.hl || "";
+  render();
+}
+
+function updateInfo() {
+  const t = TEXT[state.lang], info = document.getElementById("info");
+  const g = GENERATIONS.find(x => x[4] === state.hl);
+  if (!g) { info.innerHTML = `<span class="hint">${t.hint}</span>`; return; }
+  const ages = [...highlightedAges(g[4])].sort((a, b) => a - b);
+  if (!ages.length) { info.innerHTML = `<span class="hint">${t.hint}</span>`; return; }
+  const sum = arr => ages.reduce((acc, a) => acc + arr[a], 0) / 10;
+  const born = t.bornRange(g[2].slice(0, 4), g[3].slice(0, 4));
+  info.innerHTML = t.info(state.lang === "ja" ? g[1] : g[0], born,
+                          t.agesRange(ages[0], ages[ages.length - 1]),
+                          sum(MALE).toFixed(1), sum(FEMALE).toFixed(1));
+}
+
+function fillSelect() {
+  const t = TEXT[state.lang], sel = document.getElementById("sel-hl");
+  const sorted = [...GENERATIONS].sort((a, b) => a[2].localeCompare(b[2]));
+  sel.innerHTML = `<option value="">${t.ui.none}</option>` +
+    sorted.map(g => {
+      const span = `${g[2].slice(0, 4)}–${g[3].slice(0, 4)}`;
+      return `<option value="${g[4]}">${state.lang === "ja" ? `${g[1]}（${span}）` : `${g[0]} (${span})`}</option>`;
+    }).join("");
+  sel.value = state.hl || "";
+}
+
+function drawGenerations(svg, t, { x0, width, yOf, top, plotH }) {
+  const items = [];
+  for (const [en, ja, s, e, key] of GENERATIONS) {
+    let { lo, hi } = genRange(s, e);
+    lo = Math.max(lo, -0.5); hi = Math.min(hi, MAX_AGE + 0.5);
+    if (hi > lo) items.push({ name: state.lang === "ja" ? ja : en, lo, hi, key });
+  }
+  const { placed, nLanes } = assignLanes(items);
+  const laneW = 13, laneStep = 18, bx0 = x0 + 6;
+  const xLabel = bx0 + nLanes * laneStep + 16;
+  const fs = state.lang === "ja" ? 12 : 12.5;
+  const unitPx = plotH / (MAX_AGE + 1);
+  const minGap = fs * 1.25 / unitPx;
+
+  const gg = el("g", {}, svg);
+  el("text", { x: x0 + 4, y: top - 6, "font-size": 12, fill: "#444" }, gg, t.genTitle);
+
+  placed.sort((a, b) => (b.lo + b.hi) - (a.lo + a.hi));
+  const centers = placed.map(p => Math.min((p.lo + p.hi) / 2, MAX_AGE - 0.5));
+  const labelY = spreadLabels(centers, minGap, -0.5 + minGap / 2, MAX_AGE + 0.5 - minGap / 2);
+
+  placed.forEach((p, i) => {
+    const xb = bx0 + p.lane * laneStep;
+    const y1 = yOf(p.hi), y2 = yOf(p.lo);
+    for (const y of [y1, y2]) {
+      el("line", { x1: xb + laneW, x2: xLabel - 4, y1: y, y2: y, stroke: C.guide, "stroke-width": 0.7, "stroke-dasharray": "1.5 2" }, gg);
+    }
+    const sel = p.key === state.hl;
+    // クリックで色分けを切り替える (縦棒・引き出し線・名前を 1 つのグループに)
+    const hit = el("g", { class: "gen-hit", "data-key": p.key }, gg);
+    el("title", {}, hit, p.name);
+    el("rect", { x: xb, y: y1, width: laneW, height: y2 - y1, fill: sel ? C.bracketHL : C.bracket, stroke: "#fff", "stroke-width": 0.8 }, hit);
+    const yc = yOf(centers[i]), yl = yOf(labelY[i]);
+    el("polyline", { points: `${xb + laneW},${yc} ${xLabel - 9},${yc} ${xLabel - 2},${yl}`,
+                     fill: "none", stroke: C.label, "stroke-width": 0.8, opacity: 0.7 }, hit);
+    el("text", { x: xLabel, y: yl, "font-size": fs, "dominant-baseline": "central", fill: C.label,
+                 "font-weight": sel ? 700 : 400 }, hit, p.name);
+    hit.addEventListener("click", () => setHighlight(sel ? null : p.key));
+  });
+}
+
+// ===========================================================================
+// ツールチップ
+// ===========================================================================
+const tip = document.getElementById("tip");
+// 千人単位の値を表示用に (日本語: 万人、英語: 人数)
+const fmt = v => state.lang === "ja" ? `${(v / 10).toFixed(1)} 万人` : (v * 1000).toLocaleString("en-US");
+function generationsOfAge(a) {
+  // その年齢の段 (満年齢 a〜a+1) と期間が重なる世代
+  const lo = a - 0.5, hi = a + 0.5;
+  return GENERATIONS.filter(([, , s, e]) => { const r = genRange(s, e); return r.hi > lo && r.lo < hi; })
+                    .map(g => state.lang === "ja" ? g[1] : g[0]);
+}
+function showTip(ev, a) {
+  const t = TEXT[state.lang];
+  const y = REF.y - a;
+  const born = a === MAX_AGE ? t.tipBornMax(y - 1) : t.tipBorn(y);
+  const gens = generationsOfAge(a);
+  tip.innerHTML =
+    `<div class="h">${t.tipAge(a)}<span style="font-weight:400">${born}</span></div>` +
+    `<div style="color:#555">${warekiRange(a)}${state.lang === "ja" ? "生まれ" : ""}</div>` +
+    `<div><span class="sw" style="background:${C.men}"></span>${t.men}<span class="num">${fmt(MALE[a])}</span></div>` +
+    `<div><span class="sw" style="background:${C.women}"></span>${t.women}<span class="num">${fmt(FEMALE[a])}</span></div>` +
+    `<div><span class="sw"></span>${t.total}<span class="num">${fmt(MALE[a] + FEMALE[a])}</span></div>` +
+    (gens.length ? `<div class="gen">${gens.join(" / ")}</div>` : "");
+  tip.style.display = "block";
+  const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = ev.clientX + pad, yy = ev.clientY + pad;
+  if (x + w > innerWidth - 4) x = ev.clientX - w - pad;
+  if (yy + h > innerHeight - 4) yy = ev.clientY - h - pad;
+  tip.style.left = x + "px"; tip.style.top = yy + "px";
+}
+function hideTip() { tip.style.display = "none"; }
+
+// ===========================================================================
+// データ表・UI
+// ===========================================================================
+function drawTable() {
+  const t = TEXT[state.lang];
+  let h = `<table><thead><tr>${t.cols.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>`;
+  for (let a = 0; a <= MAX_AGE; a++) {
+    h += `<tr><td>${t.tipAge(a).replace(/^Age /, "")}</td><td>${MALE[a]}</td><td>${FEMALE[a]}</td><td>${MALE[a] + FEMALE[a]}</td></tr>`;
+  }
+  document.getElementById("tbl").innerHTML = h + "</tbody></table>";
+}
+
+function render() {
+  const t = TEXT[state.lang];
+  document.documentElement.lang = state.lang;
+  document.getElementById("btn-ja").setAttribute("aria-pressed", state.lang === "ja");
+  document.getElementById("btn-en").setAttribute("aria-pressed", state.lang === "en");
+  document.getElementById("lbl-gen").textContent = t.ui.gen;
+  document.getElementById("lbl-src").textContent = t.ui.src;
+  document.getElementById("lbl-hino").textContent = t.ui.hino;
+  document.getElementById("lbl-hl").textContent = t.ui.hl;
+  fillSelect();
+  updateInfo();
+  document.getElementById("tbl-summary").textContent = t.ui.table;
+  document.getElementById("src").innerHTML = t.src;
+  document.title = t.title;
+  draw();
+  drawTable();
+}
+
+document.getElementById("btn-ja").onclick = () => { state.lang = "ja"; render(); };
+document.getElementById("btn-en").onclick = () => { state.lang = "en"; render(); };
+document.getElementById("chk-gen").onchange = e => { state.gen = e.target.checked; render(); };
+document.getElementById("chk-src").onchange = e => { state.src = e.target.checked; render(); };
+document.getElementById("chk-hino").onchange = e => { state.hino = e.target.checked; render(); };
+document.getElementById("sel-hl").onchange = e => setHighlight(e.target.value);
+
+// ---- ダウンロード ----
+function fileStem() {
+  if (state.hl) {   // 例: "Population of Japan by generation 2025 ja dankainosedai"
+    return `Population of Japan by generation ${REF.y} ${state.lang} ${state.hl}${state.gen ? "" : " no generations"}`;
+  }
+  return `Population_of_Japan_by_generation_${REF.y}_${state.lang}${state.gen ? "" : "_no_generations"}`;
+}
+// 保存用: 描いた内容の外接矩形まで余白を詰める
+function contentBox(pad = 4) {
+  const svg = document.getElementById("chart");
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  [...svg.children].slice(1).forEach(e => {         // 先頭は白い背景なので除く
+    if (e.getAttribute("visibility") === "hidden") return;
+    const b = e.getBBox();
+    if (!b.width && !b.height) return;
+    x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y);
+    x1 = Math.max(x1, b.x + b.width); y1 = Math.max(y1, b.y + b.height);
+  });
+  x0 = Math.floor(x0 - pad); y0 = Math.floor(y0 - pad);
+  return { x: x0, y: y0, w: Math.ceil(x1 + pad) - x0, h: Math.ceil(y1 + pad) - y0 };
+}
+function svgString() {
+  const box = contentBox();
+  const svg = document.getElementById("chart").cloneNode(true);
+  svg.setAttribute("xmlns", NS);
+  svg.setAttribute("viewBox", `${box.x} ${box.y} ${box.w} ${box.h}`);
+  svg.setAttribute("width", box.w);
+  svg.setAttribute("height", box.h);
+  const bg = svg.firstElementChild;                  // 背景を切り抜いた範囲に合わせる
+  bg.setAttribute("x", box.x); bg.setAttribute("y", box.y);
+  bg.setAttribute("width", box.w); bg.setAttribute("height", box.h);
+  return '<?xml version="1.0" encoding="utf-8"?>\n' + new XMLSerializer().serializeToString(svg);
+}
+function download(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+document.getElementById("dl-svg").onclick = () =>
+  download(new Blob([svgString()], { type: "image/svg+xml" }), fileStem() + ".svg");
+document.getElementById("dl-png").onclick = () => {
+  const box = contentBox();
+  const w = box.w, h = box.h, scale = 2;
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement("canvas");
+    c.width = w * scale; c.height = h * scale;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    c.toBlob(b => download(b, fileStem() + ".png"), "image/png");
+  };
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgString());
+};
+
+render();
+</script>
+</body>
+</html>
