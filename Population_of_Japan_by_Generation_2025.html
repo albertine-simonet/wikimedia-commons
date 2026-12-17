@@ -337,7 +337,7 @@ function draw() {
   });
 
   // 世代パネル
-  if (state.gen) drawGenerations(svg, t, { x0: pyrW - 6, width: genW + 2, yOf, top, plotH });
+  if (state.gen) drawGenerations(svg, t, { x0: pyrW + 6, width: genW - 10, yOf, top, plotH });
 
   // ホバー用の行 (男女両パネルをまたぐ透明な帯)
   const hov = el("g", {}, svg);
