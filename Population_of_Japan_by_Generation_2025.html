@@ -61,6 +61,7 @@
     <button id="btn-en" aria-pressed="false">English</button>
   </div>
   <label class="toggle"><input type="checkbox" id="chk-gen" checked> <span id="lbl-gen">世代を表示</span></label>
+  <label class="toggle"><input type="checkbox" id="chk-era" checked> <span id="lbl-era">元号を表示</span></label>
   <label class="toggle"><input type="checkbox" id="chk-src"> <span id="lbl-src">出典の脚注</span></label>
   <label class="toggle"><input type="checkbox" id="chk-hino"> <span id="lbl-hino">丙午の脚注</span></label>
   <label class="toggle hl"><span id="lbl-hl">色分けする世代</span>
@@ -146,7 +147,7 @@ const TEXT = {
     note: "世代区分: Wikipedia「世代」（Z世代・α世代は Japanese Generation timeline 2023-08-16）。期間には諸説あり。",
     hino: a => `${a}歳（${HINOEUMA_YEAR}年生まれ）は丙午（ひのえうま）の年で出生数が少ない。`,
     dataSource: "出典: 総務省統計局「人口推計」（2025年10月1日現在）。",
-    ui: { gen: "世代を表示", src: "出典の脚注", hino: "丙午の脚注", table: "データ表（単位: 千人）", hl: "色分けする世代", none: "（なし）" },
+    ui: { gen: "世代を表示", era: "元号を表示", src: "出典の脚注", hino: "丙午の脚注", table: "データ表（単位: 千人）", hl: "色分けする世代", none: "（なし）" },
     hint: "世代を選ぶか、右の世代パネルの縦棒・名前をクリックすると、その世代の棒を色分けします。",
     info: (name, born, ages, m, f) =>
       `<span class="k">${name}</span>（${born}）: ${ages} — <span class="m">男性 ${m} 万人</span>、<span class="f">女性 ${f} 万人</span>、計 ${(+m + +f).toFixed(1)} 万人`,
@@ -168,7 +169,7 @@ const TEXT = {
     note: 'Generations: Japanese Wikipedia "世代" (Gen Z, Gen Alpha: Japanese Generation timeline 2023-08-16). Periods vary by source.',
     hino: a => `Age ${a} (born ${HINOEUMA_YEAR}): fewer births in the Hinoeuma (Fire Horse) year.`,
     dataSource: "Source: Statistics Bureau of Japan, Population Estimates (as of October 1, 2025).",
-    ui: { gen: "Generations", src: "Source note", hino: "Hinoeuma note", table: "Data table (thousands)", hl: "Highlight", none: "(none)" },
+    ui: { gen: "Generations", era: "Era", src: "Source note", hino: "Hinoeuma note", table: "Data table (thousands)", hl: "Highlight", none: "(none)" },
     hint: "Pick a generation, or click a bar or name in the generation panel, to highlight its ages.",
     info: (name, born, ages, m, f) =>
       `<span class="k">${name}</span> (${born}): ${ages} — <span class="m">men ${m}</span>, <span class="f">women ${f}</span>, total ${(+m + +f).toFixed(1)} (×10,000)`,
@@ -183,7 +184,7 @@ const TEXT = {
   },
 };
 
-const state = { lang: "ja", gen: true, src: false, hino: false, hl: null };   // 脚注 (src, hino) は既定でオフ   // hl: 色分けする世代の key
+const state = { lang: "ja", gen: true, era: true, src: false, hino: false, hl: null };   // 脚注 (src, hino) は既定でオフ   // hl: 色分けする世代の key
 
 // ===========================================================================
 // 世代 -> 縦軸の位置
@@ -239,15 +240,19 @@ function draw() {
   const FONT = getComputedStyle(document.documentElement).getPropertyValue("--font").trim();
 
   // レイアウト (px)
-  const pyrW = 760;
+  const stripW = 20;                               // 元号の帯の幅
+  const panelW = 300;                               // 片側のグラフの幅
   const genW = state.gen ? (state.lang === "ja" ? 240 : 215) : 0;
   // 注釈の行数で図の高さを決める (グラフ・凡例・注釈の間隔を詰める)
   const nNotes = (state.src ? 1 : 0) + (state.hino ? 1 : 0);
   const top = 88, plotH = 540, bottom = top + plotH;   // top: タイトル + 見出し 2 段
+  // 男女の間の幅: 年齢ラベル・元号の帯・西暦ラベルの実際の文字幅を測って詰めて並べる
+  const ages = [], years = [];
+  for (let a = 0; a <= MAX_AGE; a += 5) { ages.push(t.age(a)); years.push(t.year(REF.y - a)); }
+  const ageW = measureText(svg, ages, 11, FONT), yearW0 = measureText(svg, years, 11, FONT);
+  const gap = 6 + ageW + 8 + (state.era ? stripW + 4 : 0) + yearW0 + 6;
+  const pyrW = 24 + 2 * panelW + gap;              // グラフの幅は一定、中央の余白で図の幅が変わる
   const W = pyrW + genW, H = top + plotH + 66 + (nNotes ? 8 + 15 * nNotes : 0);
-  const stripW = 20;                               // 元号の帯の幅
-  const gap = (state.lang === "ja" ? 112 : 84) + stripW + 6;
-  const panelW = (pyrW - 24 - gap) / 2;
   const mL = 12, fL = mL + panelW + gap;           // 左右パネルの左端
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.setAttribute("width", W);
@@ -302,7 +307,7 @@ function draw() {
   // 元号の帯 (西暦ラベルの幅を測って、その左に置く)
   const yearW = Math.max(...yearLabels.map(e => e.getComputedTextLength()));
   const stripX = fL - 6 - yearW - 4 - stripW;
-  drawEras(svg, t, { x: stripX, w: stripW, yOf, top, rowH });
+  if (state.era) drawEras(svg, t, { x: stripX, w: stripW, yOf, top, rowH });
 
   // 見出し: 年齢 (年齢ラベルの左端に揃える) と 生年 (西暦ラベルの中央)
   // 「年齢」「生年」は上の段、「元号」「世代」は下の段
@@ -332,7 +337,7 @@ function draw() {
   });
 
   // 世代パネル
-  if (state.gen) drawGenerations(svg, t, { x0: pyrW + 6, width: genW - 10, yOf, top, plotH });
+  if (state.gen) drawGenerations(svg, t, { x0: pyrW - 6, width: genW + 2, yOf, top, plotH });
 
   // ホバー用の行 (男女両パネルをまたぐ透明な帯)
   const hov = el("g", {}, svg);
@@ -342,6 +347,14 @@ function draw() {
     r.addEventListener("mousemove", ev => { hl.setAttribute("y", yOf(a) - rowH / 2); hl.setAttribute("visibility", "visible"); showTip(ev, a); });
     r.addEventListener("mouseleave", () => { hl.setAttribute("visibility", "hidden"); hideTip(); });
   }
+}
+
+// 文字列の最大幅 (px) を測る
+function measureText(svg, strs, size, font) {
+  const g = el("g", { visibility: "hidden" }, svg);
+  const w = Math.max(...strs.map(s => el("text", { "font-size": size, "font-family": font }, g, s).getComputedTextLength()));
+  g.remove();
+  return w;
 }
 
 function drawEras(svg, t, { x, w, yOf, top, rowH }) {
@@ -530,6 +543,7 @@ function render() {
   document.getElementById("btn-ja").setAttribute("aria-pressed", state.lang === "ja");
   document.getElementById("btn-en").setAttribute("aria-pressed", state.lang === "en");
   document.getElementById("lbl-gen").textContent = t.ui.gen;
+  document.getElementById("lbl-era").textContent = t.ui.era;
   document.getElementById("lbl-src").textContent = t.ui.src;
   document.getElementById("lbl-hino").textContent = t.ui.hino;
   document.getElementById("lbl-hl").textContent = t.ui.hl;
@@ -545,6 +559,7 @@ function render() {
 document.getElementById("btn-ja").onclick = () => { state.lang = "ja"; render(); };
 document.getElementById("btn-en").onclick = () => { state.lang = "en"; render(); };
 document.getElementById("chk-gen").onchange = e => { state.gen = e.target.checked; render(); };
+document.getElementById("chk-era").onchange = e => { state.era = e.target.checked; render(); };
 document.getElementById("chk-src").onchange = e => { state.src = e.target.checked; render(); };
 document.getElementById("chk-hino").onchange = e => { state.hino = e.target.checked; render(); };
 document.getElementById("sel-hl").onchange = e => setHighlight(e.target.value);
@@ -552,9 +567,9 @@ document.getElementById("sel-hl").onchange = e => setHighlight(e.target.value);
 // ---- ダウンロード ----
 function fileStem() {
   if (state.hl) {   // 例: "Population of Japan by generation 2025 ja dankainosedai"
-    return `Population of Japan by generation ${REF.y} ${state.lang} ${state.hl}${state.gen ? "" : " no generations"}`;
+    return `Population of Japan by generation ${REF.y} ${state.lang} ${state.hl}${state.gen ? "" : " no generations"}${state.era ? "" : " no era"}`;
   }
-  return `Population_of_Japan_by_generation_${REF.y}_${state.lang}${state.gen ? "" : "_no_generations"}`;
+  return `Population_of_Japan_by_generation_${REF.y}_${state.lang}${state.gen ? "" : "_no_generations"}${state.era ? "" : "_no_era"}`;
 }
 // 保存用: 描いた内容の外接矩形まで余白を詰める
 function contentBox(pad = 4) {
