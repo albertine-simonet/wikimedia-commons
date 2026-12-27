@@ -145,20 +145,19 @@ const TEXT = {
     year: y => `${y}年`,
     genTitle: "世代", eraTitle: "元号", ageTitle: "年齢", bornTitle: "生年",
     note: "世代区分: Wikipedia「世代」（Z世代・α世代は Japanese Generation timeline 2023-08-16）。期間には諸説あり。",
-    hino: a => `${a}歳（${HINOEUMA_YEAR}年生まれ）は丙午（ひのえうま）の年で出生数が少ない。`,
+    hino: a => `${a}歳（${seirekiRange(a)}生まれ）の人口が少ないのは、その大半が丙午（ひのえうま、${HINOEUMA_YEAR}年）生まれのため。`,
     dataSource: "出典: 総務省統計局「人口推計」（2025年10月1日現在）。",
     ui: { gen: "世代を表示", era: "元号を表示", src: "出典の脚注", hino: "丙午の脚注", table: "データ表（単位: 千人）", hl: "色分けする世代", none: "（なし）" },
     hint: "世代を選ぶか、右の世代パネルの縦棒・名前をクリックすると、その世代の棒を色分けします。",
-    info: (name, born, ages, m, f) =>
-      `<span class="k">${name}</span>（${born}）: ${ages} — <span class="m">男性 ${m} 万人</span>、<span class="f">女性 ${f} 万人</span>、計 ${(+m + +f).toFixed(1)} 万人`,
-    bornRange: (s, e) => `${s}〜${e}年生まれ`,
+    info: (name, born, ages, period, m, f) =>
+      `<span class="k">${name}</span>（${born}）: 色分けは${ages}の段（${period}生まれ） — <span class="m">男性 ${m} 万人</span>、<span class="f">女性 ${f} 万人</span>、計 ${(+m + +f).toFixed(1)} 万人`,
+    bornRange: (s, e) => `${s}〜${e}生まれ`,
     agesRange: (a, b) => a === b ? `${a}歳` : `${a}〜${b === MAX_AGE ? "100歳以上" : b + "歳"}`,
     tipAge: a => a === MAX_AGE ? "100歳以上" : `${a}歳`,
-    tipBorn: y => `（${y - 1}〜${y}年生まれ）`,
-    tipBornMax: y => `（${y}年以前生まれ）`,
+    bornLabel: "生まれ",
     total: "計",
     src: '出典: 総務省統計局「人口推計」年齢（各歳）、男女別人口（2025年10月1日現在）<a href="https://www.e-stat.go.jp/stat-search/files?stat_infid=000040526742" target="_blank" rel="noopener">e-Stat</a>',
-    cols: ["年齢", "男", "女", "計"],
+    cols: ["年齢", "生年月", "和暦", "男", "女", "計"],
   },
   en: {
     title: `Population of Japan by generation (${REF.y}-${String(REF.m).padStart(2, "0")})`,
@@ -167,20 +166,19 @@ const TEXT = {
     year: y => `${y}`,
     genTitle: "Generation", eraTitle: "Era", ageTitle: "Age", bornTitle: "Born",
     note: 'Generations: Japanese Wikipedia "世代" (Gen Z, Gen Alpha: Japanese Generation timeline 2023-08-16). Periods vary by source.',
-    hino: a => `Age ${a} (born ${HINOEUMA_YEAR}): fewer births in the Hinoeuma (Fire Horse) year.`,
+    hino: a => `Age ${a} (born ${seirekiRange(a)}) is small because most were born in ${HINOEUMA_YEAR}, a Hinoeuma (Fire Horse) year with fewer births.`,
     dataSource: "Source: Statistics Bureau of Japan, Population Estimates (as of October 1, 2025).",
     ui: { gen: "Generations", era: "Era", src: "Source note", hino: "Hinoeuma note", table: "Data table (thousands)", hl: "Highlight", none: "(none)" },
     hint: "Pick a generation, or click a bar or name in the generation panel, to highlight its ages.",
-    info: (name, born, ages, m, f) =>
-      `<span class="k">${name}</span> (${born}): ${ages} — <span class="m">men ${m}</span>, <span class="f">women ${f}</span>, total ${(+m + +f).toFixed(1)} (×10,000)`,
-    bornRange: (s, e) => `born ${s}–${e}`,
+    info: (name, born, ages, period, m, f) =>
+      `<span class="k">${name}</span> (${born}): highlighted ${ages} (born ${period}) — <span class="m">men ${m}</span>, <span class="f">women ${f}</span>, total ${(+m + +f).toFixed(1)} (×10,000)`,
+    bornRange: (s, e) => `born ${s} – ${e}`,
     agesRange: (a, b) => a === b ? `age ${a}` : `ages ${a}–${b === MAX_AGE ? "100+" : b}`,
     tipAge: a => a === MAX_AGE ? "Age 100+" : `Age ${a}`,
-    tipBorn: y => ` (born ${y - 1}–${y})`,
-    tipBornMax: y => ` (born ${y} or earlier)`,
+    bornLabel: "",
     total: "Total",
     src: 'Source: Statistics Bureau of Japan, Population Estimates, by age and sex (as of October 1, 2025), <a href="https://www.e-stat.go.jp/stat-search/files?stat_infid=000040526742" target="_blank" rel="noopener">e-Stat</a>',
-    cols: ["Age", "Men", "Women", "Total"],
+    cols: ["Age", "Born", "Japanese era", "Men", "Women", "Total"],
   },
 };
 
@@ -392,19 +390,38 @@ function wareki(ms) {
   }
   return null;
 }
+// 満 a 歳 (基準日 2025/10/1 時点) の生年月の範囲:
+//   (基準日 - (a+1) 年 + 1 日) 〜 (基準日 - a 年) 生まれ → 月単位で 1974年10月〜1975年9月 のように表す
+function birthPeriod(a) {
+  const from = Date.UTC(REF.y - a - 1, REF.m - 1, REF.d) + DAY;   // 例: 1974-10-02
+  const to = Date.UTC(REF.y - a, REF.m - 1, REF.d) - DAY;         // 例: 1975-09-30
+  const ym = ms => { const d = new Date(ms); return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, ms }; };
+  return { from: a === MAX_AGE ? null : ym(from), to: ym(to) };   // 100歳以上は上限なし
+}
+const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// 西暦の生年月: 「1974年10月〜1975年9月」
+function seirekiRange(a) {
+  const { from, to } = birthPeriod(a);
+  if (state.lang === "ja") {
+    return from ? `${from.y}年${from.m}月〜${to.y}年${to.m}月` : `${to.y}年${to.m}月以前`;
+  }
+  const f = p => `${MONTHS_EN[p.m - 1]} ${p.y}`;
+  return from ? `${f(from)} – ${f(to)}` : `${f(to)} or earlier`;
+}
+
+// 和暦の生年月: 「昭和49年10月〜昭和50年9月」
 function warekiRange(a) {
-  // 満 a 歳 = (基準日 - (a+1) 年 + 1 日) 〜 (基準日 - a 年) 生まれ
-  const from = Date.UTC(REF.y - a - 1, REF.m - 1, REF.d) + DAY;
-  const to = Date.UTC(REF.y - a, REF.m - 1, REF.d);
-  const f = a === MAX_AGE ? null : wareki(from), g = wareki(to);
+  const { from, to } = birthPeriod(a);
+  const g = wareki(to.ms), f = from ? wareki(from.ms) : null;
   if (!g) return "";
   const yj = w => w.year === 1 ? "元" : w.year;
   if (state.lang === "ja") {
-    if (!f) return `${g.ja}${yj(g)}年以前`;
-    return f.ja === g.ja ? `${f.ja}${yj(f)}〜${yj(g)}年` : `${f.ja}${yj(f)}年〜${g.ja}${yj(g)}年`;
+    const s = (w, p) => `${w.ja}${yj(w)}年${p.m}月`;
+    return f ? `${s(f, from)}〜${s(g, to)}` : `${s(g, to)}以前`;
   }
-  if (!f) return `${g.en} ${g.year} or earlier`;
-  return f.en === g.en ? `${f.en} ${f.year}–${g.year}` : `${f.en} ${f.year} – ${g.en} ${g.year}`;
+  const s = (w, p) => `${MONTHS_EN[p.m - 1]} ${w.en} ${w.year}`;
+  return f ? `${s(f, from)} – ${s(g, to)}` : `${s(g, to)} or earlier`;
 }
 
 // 色分けする年齢の段: 満 a 歳の段の半分以上が世代の期間に入る段 (Python 版と同じ規則)
@@ -427,6 +444,14 @@ function setHighlight(key) {
   render();
 }
 
+// 世代の定義日: 1/1 〜 12/31 なら年だけ、それ以外は年月日まで
+function fmtGenDate(iso, isStart) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const yearOnly = isStart ? (m === 1 && d === 1) : (m === 12 && d === 31);
+  if (state.lang === "ja") return yearOnly ? `${y}年` : `${y}年${m}月${d}日`;
+  return yearOnly ? `${y}` : `${MONTHS_EN[m - 1]} ${d}, ${y}`;
+}
+
 function updateInfo() {
   const t = TEXT[state.lang], info = document.getElementById("info");
   const g = GENERATIONS.find(x => x[4] === state.hl);
@@ -434,9 +459,15 @@ function updateInfo() {
   const ages = [...highlightedAges(g[4])].sort((a, b) => a - b);
   if (!ages.length) { info.innerHTML = `<span class="hint">${t.hint}</span>`; return; }
   const sum = arr => ages.reduce((acc, a) => acc + arr[a], 0) / 10;
-  const born = t.bornRange(g[2].slice(0, 4), g[3].slice(0, 4));
+  const born = t.bornRange(fmtGenDate(g[2], true), fmtGenDate(g[3], false));
+  // 色分けした段の生年月の範囲 (最年長の段の始まり 〜 最年少の段の終わり)
+  const lo = ages[0], hi = ages[ages.length - 1];
+  const pHi = birthPeriod(hi), pLo = birthPeriod(lo);
+  const ymStr = p => state.lang === "ja" ? `${p.y}年${p.m}月` : `${MONTHS_EN[p.m - 1]} ${p.y}`;
+  const period = pHi.from ? `${ymStr(pHi.from)}${state.lang === "ja" ? "〜" : " – "}${ymStr(pLo.to)}`
+                          : `${ymStr(pLo.to)}${state.lang === "ja" ? "以前" : " or earlier"}`;
   info.innerHTML = t.info(state.lang === "ja" ? g[1] : g[0], born,
-                          t.agesRange(ages[0], ages[ages.length - 1]),
+                          t.agesRange(lo, hi), period,
                           sum(MALE).toFixed(1), sum(FEMALE).toFixed(1));
 }
 
@@ -506,12 +537,12 @@ function generationsOfAge(a) {
 }
 function showTip(ev, a) {
   const t = TEXT[state.lang];
-  const y = REF.y - a;
-  const born = a === MAX_AGE ? t.tipBornMax(y - 1) : t.tipBorn(y);
   const gens = generationsOfAge(a);
+  const asOf = state.lang === "ja" ? `（${REF.y}年${REF.m}月${REF.d}日現在）` : ` (as of ${MONTHS_EN[REF.m - 1]} ${REF.d}, ${REF.y})`;
   tip.innerHTML =
-    `<div class="h">${t.tipAge(a)}<span style="font-weight:400">${born}</span></div>` +
-    `<div style="color:#555">${warekiRange(a)}${state.lang === "ja" ? "生まれ" : ""}</div>` +
+    `<div class="h">${t.tipAge(a)}<span style="font-weight:400;color:#777;font-size:11.5px">${asOf}</span></div>` +
+    `<div>${state.lang === "ja" ? "" : "Born "}${seirekiRange(a)}${t.bornLabel}</div>` +
+    `<div style="color:#555">${warekiRange(a)}</div>` +
     `<div><span class="sw" style="background:${C.men}"></span>${t.men}<span class="num">${fmt(MALE[a])}</span></div>` +
     `<div><span class="sw" style="background:${C.women}"></span>${t.women}<span class="num">${fmt(FEMALE[a])}</span></div>` +
     `<div><span class="sw"></span>${t.total}<span class="num">${fmt(MALE[a] + FEMALE[a])}</span></div>` +
@@ -532,7 +563,8 @@ function drawTable() {
   const t = TEXT[state.lang];
   let h = `<table><thead><tr>${t.cols.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>`;
   for (let a = 0; a <= MAX_AGE; a++) {
-    h += `<tr><td>${t.tipAge(a).replace(/^Age /, "")}</td><td>${MALE[a]}</td><td>${FEMALE[a]}</td><td>${MALE[a] + FEMALE[a]}</td></tr>`;
+    h += `<tr><td>${t.tipAge(a).replace(/^Age /, "")}</td><td style="text-align:left">${seirekiRange(a)}</td>` +
+         `<td style="text-align:left">${warekiRange(a)}</td><td>${MALE[a]}</td><td>${FEMALE[a]}</td><td>${MALE[a] + FEMALE[a]}</td></tr>`;
   }
   document.getElementById("tbl").innerHTML = h + "</tbody></table>";
 }
